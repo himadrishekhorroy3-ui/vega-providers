@@ -1,4 +1,3 @@
-
 #!/usr/bin/env node
 /**
  * Vega -> Nuvio Bridge builder
