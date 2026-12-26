@@ -1,0 +1,72 @@
+
+name: Vega -> Nuvio Bridge (sync upstream, build, deploy)
+
+on:
+  schedule:
+    # Every 12 hours
+    - cron: '0 */12 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: nuvio-bridge
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Keep generated site out of git
+        run: echo "nuvio-bridge/site/" >> .git/info/exclude
+
+      - name: Sync fork with upstream (Zenda-Cross/vega-providers)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/Zenda-Cross/vega-providers.git
+          git fetch upstream main
+          if git merge upstream/main --no-edit; then
+            echo "upstream merge: ok"
+          else
+            echo "::warning::upstream merge conflicted, keeping fork state"
+            git merge --abort || true
+          fi
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Build Nuvio bridge
+        run: node nuvio-bridge/build.mjs
+
+      - name: Commit upstream sync
+        run: |
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No changes to commit"
+          else
+            git commit -m "chore(bridge): sync upstream + rebuild nuvio bridge [skip ci]"
+            git push
+          fi
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: nuvio-bridge/site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
